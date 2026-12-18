@@ -204,6 +204,26 @@ def test_queue_player_marks_missing_audio_failed(runtime: tuple[AppConfig, Datab
     assert history[0][0].error_detail == "track has no audio_path"
 
 
+def test_queue_player_resets_stale_audio_path_for_prefetch(
+    runtime: tuple[AppConfig, Database], tmp_path: Path
+) -> None:
+    cfg, db = runtime
+    missing_path = tmp_path / "missing.opus"
+    tracks = TracksRepo(db)
+    track_id = tracks.upsert("youtube0001", "Track", 120, audio_path=str(missing_path))
+    queue_id = QueueRepo(db).enqueue(track_id)
+
+    QueuePlayer(config=cfg, database=db, liquidsoap=FakeLiquidsoap()).tick()
+
+    track = tracks.get(track_id)
+    assert track.audio_path is None
+    assert track.cache_state == "none"
+    history = QueueRepo(db).history(limit=1)
+    assert history[0][0].id == queue_id
+    assert history[0][0].status == "failed"
+    assert "audio file is missing" in (history[0][0].error_detail or "")
+
+
 def test_queue_player_releases_item_when_liquidsoap_fails(
     runtime: tuple[AppConfig, Database], tmp_path: Path
 ) -> None:

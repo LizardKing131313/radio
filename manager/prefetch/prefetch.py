@@ -4,6 +4,7 @@ import asyncio
 import contextlib
 import os
 import re
+import shutil
 from pathlib import Path
 
 from manager.config import AppConfig, get_settings
@@ -31,6 +32,7 @@ class PrefetchWorker:
         self.metrics = Metrics()
         self.blacklist = BlacklistState.load(self.config.paths.cache_blacklist)
         self.health_path = heartbeat_path(self.config, "prefetch")
+        self._reserved_download_bytes = 0
 
     async def run_forever(self) -> None:
         self.database.ensure_schema()
@@ -80,6 +82,7 @@ class PrefetchWorker:
 
         cold_path = self.config.paths.cache_cold / f"{track.youtube_id}.opus"
         hot_path = self.config.paths.cache_hot / cold_path.name
+        reserved = 0
         try:
             if hot_path.exists():
                 self.metrics.hit()
@@ -104,6 +107,9 @@ class PrefetchWorker:
                 self.blacklist.reset(track.youtube_id)
                 return
 
+            reserved = self._reserve_download()
+            if not reserved:
+                return
             staging_path = self._staging_dir() / cold_path.name
             if await self._download_opus(track, staging_path):
                 self.metrics.miss()
@@ -130,6 +136,34 @@ class PrefetchWorker:
             self.metrics.error()
             self.blacklist.fail(track.youtube_id)
             self.tracks.increment_fail_count(track.id)
+        finally:
+            self._reserved_download_bytes -= reserved
+
+    def _reserve_download(self) -> int:
+        # This synchronous section runs before yielding to other download tasks.
+        # Reserve source plus conversion output; protected files still consume space.
+        reserve = 2 * self.config.prefetch.download_max_bytes
+        try:
+            used = sum(
+                record.size
+                for directory in (
+                    self.config.paths.cache_cold,
+                    self.config.paths.cache_hot,
+                    self._staging_dir(),
+                )
+                for record in file_records(directory)
+            )
+            free = shutil.disk_usage(self.config.paths.cache_cold).free
+        except OSError:
+            return 0
+        allocated = self._reserved_download_bytes + reserve
+        if (
+            used + allocated > self.config.prefetch.cold_quota_bytes
+            or free - allocated < self.config.prefetch.min_free_disk_bytes
+        ):
+            return 0
+        self._reserved_download_bytes += reserve
+        return reserve
 
     async def _download_opus(self, track: Track, out_path: Path) -> bool:
         out_path.parent.mkdir(parents=True, exist_ok=True)
@@ -141,6 +175,8 @@ class PrefetchWorker:
             "yt-dlp",
             track.url or watch_url(track.youtube_id),
             "--no-playlist",
+            "--max-filesize",
+            str(self.config.prefetch.download_max_bytes),
             "--extract-audio",
             "--audio-format",
             "opus",
@@ -169,6 +205,10 @@ class PrefetchWorker:
         )
         if code != 0:
             self.log.warning("yt-dlp failed", youtube_id=track.youtube_id, code=code, error=error)
+            return False
+        if out_path.exists() and out_path.stat().st_size > self.config.prefetch.download_max_bytes:
+            out_path.unlink()
+            self.log.warning("downloaded audio exceeds size limit", youtube_id=track.youtube_id)
             return False
         return out_path.exists()
 

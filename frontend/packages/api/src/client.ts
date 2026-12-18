@@ -4,7 +4,8 @@ import type {
   MetricsResponse,
   OfferRequest,
   OffersResponse,
-  TracksResponse
+  TracksResponse,
+  QueueResponse
 } from "./types";
 
 export class ApiError extends Error {
@@ -36,14 +37,14 @@ export class RadioApiClient {
   constructor(options: RadioApiClientOptions = {}) {
     const fetcher = options.fetcher ?? globalThis.fetch.bind(globalThis);
     this.baseUrl = options.baseUrl ?? "/api";
-    this.fetcher = (input, init) => fetcher(input, {...init, credentials: "same-origin"});
+    this.fetcher = (input, init) => fetcher(input, { ...init, credentials: "same-origin" });
   }
 
   login(username: string, password: string): Promise<{ status: string }> {
     return this.request("/auth/login", {
       method: "POST",
-      headers: {"Content-Type": "application/json"},
-      body: JSON.stringify({username, password})
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ username, password })
     });
   }
 
@@ -52,7 +53,7 @@ export class RadioApiClient {
   }
 
   logout(): Promise<{ status: string }> {
-    return this.request("/auth/logout", {method: "POST"});
+    return this.request("/auth/logout", { method: "POST" });
   }
 
   current(): Promise<CurrentResponse> {
@@ -64,10 +65,10 @@ export class RadioApiClient {
   }
 
   tracks(options: TrackListOptions = {}): Promise<TracksResponse> {
-    const params = new URLSearchParams({
-      status: options.status ?? "downloaded",
-      limit: String(options.limit ?? 80)
-    });
+    const params = new URLSearchParams({ status: options.status ?? "downloaded" });
+    if (options.limit !== undefined) {
+      params.set("limit", String(options.limit));
+    }
     if (options.q?.trim()) {
       params.set("q", options.q.trim());
     }
@@ -75,7 +76,7 @@ export class RadioApiClient {
   }
 
   offers(status?: string): Promise<OffersResponse> {
-    const params = new URLSearchParams({limit: "200"});
+    const params = new URLSearchParams({ limit: "200" });
     if (status) {
       params.set("status", status);
     }
@@ -90,7 +91,20 @@ export class RadioApiClient {
     return this.post("/queue/append/admin", payload);
   }
 
-  playNow(trackId: number): Promise<{ status: string }> {
+  enqueue(payload: EnqueueRequest): Promise<{ queue_id: number }> {
+    return this.post("/queue/append", payload);
+  }
+
+  reorderQueue(queueIds: number[]): Promise<QueueResponse> {
+    return this.post("/queue/reorder", { queue_ids: queueIds });
+  }
+
+  playNow(trackId: number): Promise<{
+    status: string;
+    fallback?: string;
+    reason?: string;
+    queue_id?: number;
+  }> {
     return this.post(`/tracks/${String(trackId)}/play-now`);
   }
 
@@ -111,7 +125,7 @@ export class RadioApiClient {
   }
 
   acceptOffer(offerId: number, trackId: number): Promise<{ status: string }> {
-    return this.post(`/offers/${String(offerId)}/accept`, {track_id: trackId});
+    return this.post(`/offers/${String(offerId)}/accept`, { track_id: trackId });
   }
 
   cancelOffer(offerId: number): Promise<{ status: string }> {

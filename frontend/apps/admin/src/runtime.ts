@@ -1,4 +1,4 @@
-import type {MetricsResponse} from "@radio/api";
+import type { MetricsResponse } from "@radio/api";
 
 export interface RuntimeSummary {
   hls: string;

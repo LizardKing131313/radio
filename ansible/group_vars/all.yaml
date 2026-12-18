@@ -22,11 +22,9 @@ radio_image: radio-manager:latest
 radio_domain: "{{ lookup('ansible.builtin.env', 'RADIO_DOMAIN') }}"
 radio_tls_email: "{{ lookup('ansible.builtin.env', 'RADIO_TLS_EMAIL') }}"
 radio_tls_staging: false
-radio_ingress_class: nginx
+radio_ingress_class: nginx-secure
 radio_cert_manager_manifest_url: >-
   https://github.com/cert-manager/cert-manager/releases/download/v1.20.2/cert-manager.yaml
-radio_ingress_nginx_manifest_url: >-
-  https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.15.1/deploy/static/provider/cloud/deploy.yaml
 radio_acme_server: >-
   {{ 'https://acme-staging-v02.api.letsencrypt.org/directory'
      if radio_tls_staging | bool

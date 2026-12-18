@@ -48,6 +48,22 @@ used.
 - **WHEN** an admin uses the skip control
 - **THEN** the API sends the configured Liquidsoap telnet command and records the observable queue result
 
+### Requirement: Queue lifecycle ordering
+
+The playback queue SHALL treat pending items as reorderable and SHALL NOT claim to reorder items already handed to
+Liquidsoap.
+
+#### Scenario: Pending order is persisted
+
+- **WHEN** the queue repository receives a complete pending ID order
+- **THEN** it assigns sort keys in that order within one transaction
+
+#### Scenario: Reserved item is protected
+
+- **WHEN** a reorder request includes a queued or playing item
+- **THEN** the request is rejected
+- **AND** the existing queue order remains unchanged
+
 ### Requirement: Play-now jingle
 
 An explicit play-now request SHALL be preceded by one random bundled jingle before the requested track starts.
@@ -57,3 +73,20 @@ An explicit play-now request SHALL be preceded by one random bundled jingle befo
 - **WHEN** an admin uses the play-now control for a playable track
 - **THEN** Liquidsoap plays one randomly selected jingle first
 - **AND** Liquidsoap plays the requested track after the jingle completes
+
+### Requirement: Play-now fallback
+
+Play-now SHALL preserve an operator request by falling back to the normal pending queue when immediate playback is not
+possible for a temporary or audio-readiness reason.
+
+#### Scenario: Track is not ready
+
+- **WHEN** an active track has no downloaded audio or its recorded audio path is missing
+- **THEN** the stale cache state is reset and the track is added to the normal pending queue
+- **AND** the API reports the fallback as an accepted queued request
+
+#### Scenario: Immediate Liquidsoap command fails
+
+- **WHEN** Liquidsoap rejects the immediate play-now command
+- **THEN** the urgent queue item is marked failed
+- **AND** a normal pending queue item is created for retry by queue-player

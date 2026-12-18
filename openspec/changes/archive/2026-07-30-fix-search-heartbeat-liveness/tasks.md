@@ -5,6 +5,6 @@
 
 ## 2. Acceptance
 
-- [ ] 2.1 Deploy and confirm search restart count remains stable beyond 15 minutes while the next search tick is
+- [x] 2.1 Deploy and confirm search restart count remains stable beyond 15 minutes while the next search tick is
   pending.
-- [ ] 2.2 Archive the change after production acceptance.
+- [x] 2.2 Archive the change after production acceptance.

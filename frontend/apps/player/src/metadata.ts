@@ -1,5 +1,5 @@
-import type {CurrentResponse} from "@radio/api";
-import {trackTitle} from "@radio/ui";
+import type { CurrentResponse } from "@radio/api";
+import { trackTitle } from "@radio/ui";
 
 const UNKNOWN_VALUES = new Set([
   "",

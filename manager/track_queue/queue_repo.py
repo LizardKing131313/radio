@@ -103,6 +103,28 @@ class QueueRepo:
             status="pending",
         )
 
+    def reorder_pending(self, queue_ids: list[int]) -> list[tuple[QueueItem, Track]]:
+        """Persist the requested order for items not yet handed to Liquidsoap."""
+        with self.db.session() as session:
+            rows = session.execute(
+                select(QueueItemRow, TrackRow)
+                .join(TrackRow, TrackRow.id == QueueItemRow.track_id)
+                .where(QueueItemRow.status == "pending")
+                .order_by(QueueItemRow.sort_key.is_(None), QueueItemRow.sort_key.desc())
+            ).all()
+            current_ids = [orm_int(item.id) for item, _track in rows]
+            if sorted(queue_ids) != sorted(current_ids) or len(queue_ids) != len(set(queue_ids)):
+                raise ValueError("queue_ids must contain every pending queue item exactly once")
+
+            by_id = {orm_int(item.id): (item, track) for item, track in rows}
+            for index, queue_id in enumerate(queue_ids):
+                by_id[queue_id][0].sort_key = float(len(queue_ids) - index)
+            session.flush()
+            return [
+                (queue_item_from_orm(by_id[queue_id][0]), track_from_orm(by_id[queue_id][1]))
+                for queue_id in queue_ids
+            ]
+
     def enqueue_immediate(
         self,
         track_id: int,

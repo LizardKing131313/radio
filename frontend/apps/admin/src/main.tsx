@@ -1,3 +1,4 @@
+/* eslint-disable jsx-a11y/no-static-element-interactions, jsx-a11y/no-noninteractive-element-interactions */
 import {
   defaultApiBase,
   type MetricsResponse,
@@ -7,15 +8,15 @@ import {
   type Track,
   type TracksResponse
 } from "@radio/api";
-import {formatDuration, trackTitle, youtubeStatus} from "@radio/ui";
-import {type ComponentChildren, render} from "preact";
-import {useCallback, useEffect, useState} from "preact/hooks";
+import { formatDuration, trackTitle, youtubeStatus } from "@radio/ui";
+import { type ComponentChildren, render } from "preact";
+import { useCallback, useEffect, useState } from "preact/hooks";
 
 import "../../shared/styles.css";
-import {performTrackAction, skipCurrent, type TrackAction} from "./actions";
-import {runtimeSummary} from "./runtime";
+import { performTrackAction, skipCurrent, type TrackAction } from "./actions";
+import { runtimeSummary } from "./runtime";
 
-const api = new RadioApiClient({baseUrl: defaultApiBase()});
+const api = new RadioApiClient({ baseUrl: defaultApiBase() });
 
 function App() {
   const [authenticated, setAuthenticated] = useState(false);
@@ -24,8 +25,10 @@ function App() {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("downloaded");
   const [metrics, setMetrics] = useState<MetricsResponse | null>(null);
-  const [tracks, setTracks] = useState<TracksResponse>({items: [], stats: {}});
+  const [tracks, setTracks] = useState<TracksResponse>({ items: [], stats: {} });
   const [offers, setOffers] = useState<Offer[]>([]);
+  const [queueDraft, setQueueDraft] = useState<QueueEntry[] | null>(null);
+  const [activePanel, setActivePanel] = useState("catalog");
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -36,6 +39,13 @@ function App() {
   const currentTitle = playingEntry
     ? trackTitle(playingEntry.track)
     : (metrics?.current?.source?.line ?? "нет данных");
+  const queueEntries = queueDraft ?? metrics?.queue?.visible ?? [];
+  const panels = [
+    { key: "catalog", label: "Каталог" },
+    { key: "queue", label: "Очередь" },
+    { key: "history", label: "История" },
+    { key: "offers", label: "Предложения" }
+  ] as const;
   const statsSummary = Object.entries(tracks.stats)
     .map(([key, value]) => `${key}: ${String(value)}`)
     .join(", ");
@@ -57,10 +67,11 @@ function App() {
     try {
       const [nextMetrics, nextTracks, nextOffers] = await Promise.all([
         api.metrics(),
-        api.tracks({q: query, status, limit: 80}),
+        api.tracks({ q: query, status }),
         api.offers("new")
       ]);
       setMetrics(nextMetrics);
+      setQueueDraft(nextMetrics.queue?.visible ?? []);
       setTracks(nextTracks);
       setOffers(nextOffers.items);
     } catch (caught) {
@@ -136,7 +147,7 @@ function App() {
           >
             Войти
           </button>
-          {error ? <Message tone="error" text={error}/> : null}
+          {error ? <Message tone="error" text={error} /> : null}
         </form>
       </main>
     );
@@ -144,107 +155,153 @@ function App() {
 
   return (
     <main className="min-h-screen bg-[#102225] text-[#f5efe0]">
-      <section className="mx-auto max-w-7xl px-4 py-5 sm:px-6 lg:px-8">
-        <header
-          className="grid gap-4 rounded-[1.75rem] bg-[#e9c46a] p-5 text-[#102225] shadow-xl lg:grid-cols-[1fr_auto]">
+      <section className="mx-auto max-w-[1600px] px-4 py-5 sm:px-6 lg:px-8">
+        <header className="grid gap-5 rounded-[1.75rem] bg-[#e9c46a] p-5 text-[#102225] shadow-xl lg:grid-cols-[1fr_auto] lg:items-center">
           <div>
             <p className="text-xs font-black tracking-[0.35em] uppercase">radio control</p>
-            <h1 className="mt-1 text-4xl font-black tracking-[-0.07em] sm:text-5xl">Пульт эфира</h1>
-            <p className="mt-3 text-sm font-bold">Сейчас: {currentTitle}</p>
+            <p className="mt-3 text-xs font-black tracking-[0.25em] uppercase">On Air:</p>
+            <h1 className="mt-1 max-w-4xl text-3xl font-black tracking-[-0.07em] sm:text-5xl">
+              {currentTitle}
+            </h1>
           </div>
-          <div className="grid gap-2 lg:min-w-[180px]">
-            <button
-              type="button"
+          <div className="flex items-center gap-3 lg:justify-end">
+            <IconButton
+              label="Обновить"
+              disabled={busy}
+              onClick={() => void loadAll()}
+              icon={<RefreshIcon />}
+            />
+            <IconButton
+              label="Пропустить текущий трек"
+              disabled={busy}
+              onClick={() => void run(() => skipCurrent(api))}
+              icon={<SkipIcon />}
+              danger
+            />
+            <IconButton
+              label="Выйти"
               onClick={() => void api.logout().then(() => setAuthenticated(false))}
-              className="rounded-2xl bg-[#102225] px-5 py-3 font-black text-[#f5efe0]"
-            >
-              Выйти
-            </button>
+              icon={<LogoutIcon />}
+            />
+            <IconButton
+              label="Открыть логи"
+              onClick={() => window.open("/logs/", "_blank", "noopener,noreferrer")}
+              icon={<LogsIcon />}
+            />
           </div>
         </header>
 
         <section className="mt-5 grid gap-4 lg:grid-cols-4">
-          <Stat title="Очередь" value={String(metrics?.queue?.visible?.length ?? 0)}/>
-          <Stat title="История" value={String(metrics?.queue?.history?.length ?? 0)}/>
-          <Stat title="YouTube" value={youtubeStatus(metrics?.youtube_api)}/>
-          <Stat title="Треки" value={statsSummary === "" ? "нет данных" : statsSummary}/>
+          <Stat title="Очередь" value={String(metrics?.queue?.visible?.length ?? 0)} />
+          <Stat title="История" value={String(metrics?.queue?.history?.length ?? 0)} />
+          <Stat title="YouTube" value={youtubeStatus(metrics?.youtube_api)} />
+          <Stat title="Треки" value={statsSummary === "" ? "нет данных" : statsSummary} />
         </section>
 
-        <RuntimePanel metrics={metrics}/>
+        <RuntimePanel metrics={metrics} />
 
-        <section className="mt-5 flex flex-wrap gap-3">
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void loadAll()}
-            className="rounded-2xl bg-[#2a9d8f] px-5 py-3 font-black text-[#071f21] disabled:opacity-60"
-          >
-            Обновить
-          </button>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => void run(() => skipCurrent(api))}
-            className="rounded-2xl bg-[#e76f51] px-5 py-3 font-black text-[#220b05] disabled:opacity-60"
-          >
-            Пропустить текущий трек
-          </button>
-        </section>
+        {error ? <Message tone="error" text={error} /> : null}
+        {notice ? <Message tone="notice" text={notice} /> : null}
 
-        {error ? <Message tone="error" text={error}/> : null}
-        {notice ? <Message tone="notice" text={notice}/> : null}
-
-        <section className="mt-6 grid gap-6 xl:grid-cols-[1fr_.75fr]">
-          <Panel title="Каталог">
-            <div className="mb-4 grid gap-3 md:grid-cols-[1fr_180px_auto]">
-              <input
-                value={query}
-                onInput={(event) => setQuery(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === "Enter") {
-                    void loadAll();
-                  }
-                }}
-                placeholder="Поиск по названию, каналу, youtube id"
-                className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3"
-              />
-              <select
-                value={status}
-                onChange={(event) => setStatus(event.currentTarget.value)}
-                className="rounded-2xl border border-white/20 bg-[#173135] px-4 py-3"
-              >
-                <option value="downloaded">Скачанные</option>
-                <option value="active">Активные</option>
-                <option value="missing">Без аудио</option>
-                <option value="failed">Ошибки</option>
-                <option value="inactive">Отключенные</option>
-                <option value="deleted">Бан</option>
-                <option value="all">Все</option>
-              </select>
-              <button
-                type="button"
-                onClick={() => void loadAll()}
-                className="rounded-2xl bg-[#e9c46a] px-5 py-3 font-black text-[#102225]"
-              >
-                Найти
-              </button>
-            </div>
-            <TrackList
-              tracks={tracks.items}
-              busy={busy}
-              onAction={(action, trackId) => {
-                void run(() => performTrackAction(api, action, trackId));
+        <section className="mt-6 flex min-h-0 flex-col gap-4">
+          <div className="grid gap-3 md:grid-cols-[1fr_180px_auto]">
+            <input
+              value={query}
+              onInput={(event) => setQuery(event.currentTarget.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") void loadAll();
               }}
+              placeholder="Поиск по названию, каналу, youtube id"
+              className="rounded-2xl border border-white/20 bg-white/10 px-4 py-3"
             />
-          </Panel>
-
-          <div className="grid gap-6">
-            <Panel title="Очередь">
-              <QueueList entries={metrics?.queue?.visible ?? []} empty="Очередь пуста"/>
-            </Panel>
-            <Panel title="Предложения">
-              <OfferList offers={offers}/>
-            </Panel>
+            <select
+              value={status}
+              onChange={(event) => setStatus(event.currentTarget.value)}
+              className="rounded-2xl border border-white/20 bg-[#173135] px-4 py-3"
+            >
+              <option value="downloaded">Скачанные</option>
+              <option value="active">Активные</option>
+              <option value="missing">Без аудио</option>
+              <option value="failed">Ошибки</option>
+              <option value="inactive">Отключенные</option>
+              <option value="deleted">Бан</option>
+              <option value="all">Все</option>
+            </select>
+            <button
+              type="button"
+              onClick={() => void loadAll()}
+              className="rounded-2xl bg-[#e9c46a] px-5 py-3 font-black text-[#102225]"
+            >
+              Найти
+            </button>
+          </div>
+          <nav className="grid grid-cols-4 gap-2 xl:hidden" aria-label="Разделы админки">
+            {panels.map(({ key, label }) => (
+              <button
+                key={key}
+                type="button"
+                aria-current={activePanel === key ? "page" : undefined}
+                onClick={() => setActivePanel(key)}
+                className={`rounded-xl px-2 py-3 text-xs font-black ${activePanel === key ? "bg-[#e9c46a] text-[#102225]" : "bg-white/10 text-[#f5efe0]"}`}
+              >
+                {label}
+              </button>
+            ))}
+          </nav>
+          <div className="grid min-h-0 gap-4 xl:grid-cols-4">
+            <div className={activePanel === "catalog" ? "block" : "hidden xl:block"}>
+              <Panel title="Каталог">
+                <TrackList
+                  tracks={tracks.items}
+                  busy={busy}
+                  onAction={(action, trackId) => {
+                    void run(() => performTrackAction(api, action, trackId));
+                  }}
+                />
+              </Panel>
+            </div>
+            <div className={activePanel === "queue" ? "block" : "hidden xl:block"}>
+              <Panel title="Очередь">
+                <QueueList
+                  entries={queueEntries}
+                  empty="Очередь пуста"
+                  onDropTrack={(trackId) =>
+                    void run(async () => {
+                      await api.enqueue({ track_id: trackId });
+                      return "Трек добавлен в конец очереди";
+                    })
+                  }
+                  onReorder={(nextEntries) => {
+                    void (async () => {
+                      const previous = queueEntries;
+                      setQueueDraft(nextEntries);
+                      try {
+                        await api.reorderQueue(
+                          nextEntries
+                            .filter((entry) => entry.queue_item.status === "pending")
+                            .map((entry) => entry.queue_item.id)
+                        );
+                        setNotice("Порядок очереди изменён");
+                        await loadAll();
+                      } catch (caught) {
+                        setQueueDraft(previous);
+                        setError(errorMessage(caught));
+                      }
+                    })();
+                  }}
+                />
+              </Panel>
+            </div>
+            <div className={activePanel === "history" ? "block" : "hidden xl:block"}>
+              <Panel title="История">
+                <QueueList entries={metrics?.queue?.history ?? []} empty="История пуста" history />
+              </Panel>
+            </div>
+            <div className={activePanel === "offers" ? "block" : "hidden xl:block"}>
+              <Panel title="Предложения">
+                <OfferList offers={offers} />
+              </Panel>
+            </div>
           </div>
         </section>
       </section>
@@ -252,7 +309,7 @@ function App() {
   );
 }
 
-function RuntimePanel({metrics}: { metrics: MetricsResponse | null }) {
+function RuntimePanel({ metrics }: { metrics: MetricsResponse | null }) {
   const summary = runtimeSummary(metrics);
   return (
     <section className="mt-5 rounded-[1.75rem] border border-[#2a9d8f]/40 bg-[#0e342f] p-5 shadow-xl">
@@ -263,17 +320,17 @@ function RuntimePanel({metrics}: { metrics: MetricsResponse | null }) {
         </p>
       </div>
       <div className="mt-4 grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        <RuntimeStat title="HLS" value={summary.hls}/>
-        <RuntimeStat title="Nowplaying" value={summary.nowplaying}/>
-        <RuntimeStat title="Queue failed" value={summary.queueFailed}/>
-        <RuntimeStat title="Tracks failed" value={summary.tracksFailed}/>
-        <RuntimeStat title="YouTube API" value={summary.youtube}/>
+        <RuntimeStat title="HLS" value={summary.hls} />
+        <RuntimeStat title="Nowplaying" value={summary.nowplaying} />
+        <RuntimeStat title="Queue failed" value={summary.queueFailed} />
+        <RuntimeStat title="Tracks failed" value={summary.tracksFailed} />
+        <RuntimeStat title="YouTube API" value={summary.youtube} />
       </div>
     </section>
   );
 }
 
-function RuntimeStat({title, value}: { title: string; value: string }) {
+function RuntimeStat({ title, value }: { title: string; value: string }) {
   return (
     <article className="rounded-2xl bg-[#102225] p-3">
       <p className="text-xs font-black tracking-[0.18em] text-[#e9c46a] uppercase">{title}</p>
@@ -282,7 +339,7 @@ function RuntimeStat({title, value}: { title: string; value: string }) {
   );
 }
 
-function Stat({title, value}: { title: string; value: string }) {
+function Stat({ title, value }: { title: string; value: string }) {
   return (
     <article className="rounded-[1.5rem] border border-white/10 bg-white/10 p-4">
       <p className="text-xs font-black tracking-[0.25em] text-[#e9c46a] uppercase">{title}</p>
@@ -291,20 +348,20 @@ function Stat({title, value}: { title: string; value: string }) {
   );
 }
 
-function Panel({title, children}: { title: string; children: ComponentChildren }) {
+function Panel({ title, children }: { title: string; children: ComponentChildren }) {
   return (
-    <section className="rounded-[1.75rem] border border-white/10 bg-[#163034] p-4 shadow-xl">
+    <section className="flex min-h-[20rem] min-w-0 flex-col rounded-[1.75rem] border border-white/10 bg-[#163034] p-4 shadow-xl xl:h-[calc(100vh-38rem)]">
       <h2 className="mb-4 text-2xl font-black tracking-[-0.05em]">{title}</h2>
-      {children}
+      <div className="min-h-0 flex-1 overflow-y-auto pr-1">{children}</div>
     </section>
   );
 }
 
 function TrackList({
-                     tracks,
-                     busy,
-                     onAction
-                   }: {
+  tracks,
+  busy,
+  onAction
+}: {
   tracks: Track[];
   busy: boolean;
   onAction: (action: TrackAction, trackId: number) => void;
@@ -319,6 +376,11 @@ function TrackList({
       {tracks.map((track) => (
         <article
           key={track.id}
+          draggable
+          onDragStart={(event) => {
+            event.dataTransfer?.setData("application/x-radio-track", String(track.id));
+            if (event.dataTransfer) event.dataTransfer.effectAllowed = "copy";
+          }}
           className="grid gap-3 rounded-2xl bg-[#0d2023] p-4 lg:grid-cols-[1fr_auto]"
         >
           <div>
@@ -370,12 +432,12 @@ function TrackList({
 }
 
 function Action({
-                  label,
-                  disabled,
-                  onClick,
-                  primary,
-                  danger
-                }: {
+  label,
+  disabled,
+  onClick,
+  primary,
+  danger
+}: {
   label: string;
   disabled: boolean;
   onClick: () => void;
@@ -394,28 +456,119 @@ function Action({
       onClick={onClick}
       className={`rounded-xl px-3 py-2 text-sm font-black ${color} disabled:opacity-60`}
     >
-      {label}
+      <ActionIcon label={label} />
     </button>
   );
 }
 
-function QueueList({entries, empty}: { entries: QueueEntry[]; empty: string }) {
+function QueueList({
+  entries,
+  empty,
+  history = false,
+  onDropTrack,
+  onReorder
+}: {
+  entries: QueueEntry[];
+  empty: string;
+  history?: boolean;
+  onDropTrack?: (trackId: number) => void;
+  onReorder?: (entries: QueueEntry[]) => void;
+}) {
+  const [draggedQueueId, setDraggedQueueId] = useState<number | null>(null);
+  const pendingEntries = entries.filter((entry) => entry.queue_item.status === "pending");
+  const reorderable = Boolean(onReorder) && !history;
+
   if (entries.length === 0) {
-    return <p className="rounded-2xl bg-white/10 p-5 text-[#d8caa9]">{empty}</p>;
+    return (
+      <div
+        className="rounded-2xl bg-white/10 p-5 text-[#d8caa9]"
+        onDragOver={(event) => {
+          if (onDropTrack) event.preventDefault();
+        }}
+        onDrop={(event) => {
+          const trackId = Number(event.dataTransfer?.getData("application/x-radio-track"));
+          if (onDropTrack && Number.isInteger(trackId) && trackId > 0) onDropTrack(trackId);
+        }}
+      >
+        {empty}
+      </div>
+    );
   }
   return (
-    <div className="grid gap-3">
-      {entries.map((entry) => (
-        <article key={entry.queue_item.id} className="rounded-2xl bg-[#0d2023] p-4">
-          <p className="font-black">{trackTitle(entry.track)}</p>
-          <p className="text-sm text-[#d8caa9]">{entry.queue_item.status ?? "?"}</p>
-        </article>
-      ))}
+    <div
+      className="grid gap-3"
+      onDragOver={(event) => {
+        if (onDropTrack) event.preventDefault();
+      }}
+      onDrop={(event) => {
+        const trackId = Number(event.dataTransfer?.getData("application/x-radio-track"));
+        if (onDropTrack && Number.isInteger(trackId) && trackId > 0) onDropTrack(trackId);
+      }}
+    >
+      {entries.map((entry) => {
+        const isPending = entry.queue_item.status === "pending";
+        return (
+          <article
+            key={entry.queue_item.id}
+            draggable={reorderable && isPending}
+            onDragStart={(event) => {
+              setDraggedQueueId(entry.queue_item.id);
+              event.dataTransfer?.setData("application/x-radio-queue", String(entry.queue_item.id));
+              if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+            }}
+            onDragEnd={() => setDraggedQueueId(null)}
+            onDragOver={(event) => {
+              if (reorderable && isPending) event.preventDefault();
+            }}
+            onDrop={(event) => {
+              event.stopPropagation();
+              const queueId = Number(event.dataTransfer?.getData("application/x-radio-queue"));
+              if (!reorderable || !isPending || !Number.isInteger(queueId)) return;
+              const from = pendingEntries.findIndex((item) => item.queue_item.id === queueId);
+              const to = pendingEntries.findIndex(
+                (item) => item.queue_item.id === entry.queue_item.id
+              );
+              if (from < 0 || to < 0 || from === to) return;
+              const nextPending = [...pendingEntries];
+              const [moved] = nextPending.splice(from, 1);
+              if (moved === undefined) return;
+              nextPending.splice(to, 0, moved);
+              let pendingIndex = 0;
+              onReorder?.(
+                entries.map((item) =>
+                  item.queue_item.status === "pending"
+                    ? (nextPending[pendingIndex++] ?? item)
+                    : item
+                )
+              );
+              setDraggedQueueId(null);
+            }}
+            className={`rounded-2xl bg-[#0d2023] p-4 ${draggedQueueId === entry.queue_item.id ? "opacity-40" : ""}`}
+          >
+            <TrackCard track={entry.track} meta={entry.queue_item.status ?? "?"} />
+            {entry.queue_item.error_detail ? (
+              <p className="mt-2 text-xs text-[#ffb4a2]">{entry.queue_item.error_detail}</p>
+            ) : null}
+          </article>
+        );
+      })}
     </div>
   );
 }
 
-function OfferList({offers}: { offers: Offer[] }) {
+function TrackCard({ track, meta }: { track: Track; meta: string }) {
+  return (
+    <>
+      <p className="font-black">{trackTitle(track)}</p>
+      <p className="mt-1 text-sm text-[#d8caa9]">
+        {track.channel ?? "канал неизвестен"} · {formatDuration(track.duration_sec)}
+      </p>
+      <p className="mt-1 text-xs tracking-[0.15em] text-[#e9c46a] uppercase">{meta}</p>
+    </>
+  );
+}
+
+function OfferList({ offers }: { offers: Offer[] }) {
   if (offers.length === 0) {
     return <p className="rounded-2xl bg-white/10 p-5 text-[#d8caa9]">Новых предложений нет</p>;
   }
@@ -433,7 +586,154 @@ function OfferList({offers}: { offers: Offer[] }) {
   );
 }
 
-function Message({tone, text}: { tone: "error" | "notice"; text: string }) {
+function IconButton({
+  label,
+  icon,
+  onClick,
+  disabled = false,
+  danger = false
+}: {
+  label: string;
+  icon: ComponentChildren;
+  onClick: () => void;
+  disabled?: boolean;
+  danger?: boolean;
+}) {
+  return (
+    <button
+      type="button"
+      title={label}
+      aria-label={label}
+      disabled={disabled}
+      onClick={onClick}
+      className={`grid size-14 place-items-center rounded-2xl ${danger ? "bg-[#e76f51] text-[#220b05]" : "bg-[#102225] text-[#f5efe0]"} disabled:opacity-60`}
+    >
+      {icon}
+    </button>
+  );
+}
+
+function ActionIcon({ label }: { label: string }) {
+  const icon = label.includes("очеред") ? (
+    <QueueIcon />
+  ) : label.includes("Играть") ? (
+    <PlayIcon />
+  ) : label.includes("Перекачать") ? (
+    <DownloadIcon />
+  ) : label.includes("бан") || label.includes("Бан") ? (
+    <BanIcon />
+  ) : (
+    <RestoreIcon />
+  );
+  return (
+    <span title={label} aria-label={label} className="grid size-5 place-items-center">
+      {icon}
+    </span>
+  );
+}
+
+function RefreshIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="size-7 fill-none stroke-current stroke-2"
+    >
+      <path d="M20 11a8 8 0 0 0-14.7-4L3 10m0 0V4m0 6h6M4 13a8 8 0 0 0 14.7 4L21 14m0 0v6m0-6h-6" />
+    </svg>
+  );
+}
+
+function SkipIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-7 fill-current">
+      <path d="M5 5v14l9-7-9-7Zm10 0h4v14h-4V5Z" />
+    </svg>
+  );
+}
+
+function LogoutIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="size-7 fill-none stroke-current stroke-2"
+    >
+      <path d="M10 5H5v14h5m5-4 4-3-4-3m4 3H9" />
+    </svg>
+  );
+}
+
+function LogsIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="size-7 fill-none stroke-current stroke-2"
+    >
+      <path d="M5 4h14v16H5zM8 8h8M8 12h8M8 16h5" />
+    </svg>
+  );
+}
+
+function QueueIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="size-5 fill-none stroke-current stroke-2"
+    >
+      <path d="M4 6h16M4 12h10M4 18h7" />
+    </svg>
+  );
+}
+
+function PlayIcon() {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 fill-current">
+      <path d="m8 5 11 7-11 7V5Z" />
+    </svg>
+  );
+}
+
+function DownloadIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="size-5 fill-none stroke-current stroke-2"
+    >
+      <path d="M12 4v11m0 0 4-4m-4 4-4-4M5 19h14" />
+    </svg>
+  );
+}
+
+function BanIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="size-5 fill-none stroke-current stroke-2"
+    >
+      <circle cx="12" cy="12" r="8" />
+      <path d="m6.5 6.5 11 11" />
+    </svg>
+  );
+}
+
+function RestoreIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      viewBox="0 0 24 24"
+      className="size-5 fill-none stroke-current stroke-2"
+    >
+      <path d="M5 8V4m0 4h4M5 8a8 8 0 1 1 1 9" />
+    </svg>
+  );
+}
+
+function Message({ tone, text }: { tone: "error" | "notice"; text: string }) {
   const color =
     tone === "error"
       ? "border-[#e76f51] bg-[#35130b] text-[#ffd1c2]"
@@ -450,4 +750,4 @@ if (appRoot === null) {
   throw new Error("Missing #app mount point");
 }
 
-render(<App/>, appRoot);
+render(<App />, appRoot);

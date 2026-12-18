@@ -30,7 +30,9 @@ search:
 
 prefetch:
   interval_sec: 10
-  cold_quota_bytes: 5368709120
+  cold_quota_bytes: 1073741824
+  min_free_disk_bytes: 4294967296
+  download_max_bytes: 134217728
   hot_max_items: 5
   batch_size: 100
   download_timeout_sec: 600

@@ -1,4 +1,4 @@
-import type {RadioApiClient} from "@radio/api";
+import type { RadioApiClient } from "@radio/api";
 
 export type TrackAction = "enqueue" | "play-now" | "retry" | "ban" | "restore";
 
@@ -9,11 +9,14 @@ export async function performTrackAction(
 ): Promise<string> {
   switch (action) {
     case "enqueue":
-      await api.enqueueNext({track_id: trackId});
+      await api.enqueueNext({ track_id: trackId });
       return "Поставлено следующим";
-    case "play-now":
-      await api.playNow(trackId);
-      return "Отправлено в эфир сейчас";
+    case "play-now": {
+      const result = await api.playNow(trackId);
+      return result.status === "queued"
+        ? `Сейчас недоступно, трек поставлен в очередь: ${result.reason ?? "ожидание аудио"}`
+        : "Отправлено в эфир сейчас";
+    }
     case "retry":
       await api.retryTrack(trackId);
       return "Скачивание запланировано заново";

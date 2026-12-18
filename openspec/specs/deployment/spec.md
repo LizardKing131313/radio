@@ -3,6 +3,50 @@
 Defines the production deployment shape. The target runtime is Kubernetes with a single kustomize root, explicit
 workloads, and optional Ansible provisioning for a single VPS.
 ## Requirements
+### Requirement: Bounded diagnostics and safe import headroom
+
+VPS provisioning SHALL cap persistent journals at 512 MiB with a 14-day maximum age and 6 GiB keep-free target. Cleanup MUST use a saved plan and preserve databases, PVCs, uploads, working audio, current/rollback images and ambiguous resources. Image import MUST fail before mutation when its disk headroom preflight fails.
+
+#### Scenario: Historical diagnostics occupy disk
+
+- **WHEN** cleanup is authorized
+- **THEN** only archived journals and identity-checked unused private build cache from the explicit plan are removed
+- **AND** application data, image inventory and volume identity remain unchanged
+
+#### Scenario: Image import has insufficient capacity
+
+- **WHEN** free disk cannot accommodate the image transfer/unpack reserve above the operating floor
+- **THEN** deployment stops before import instead of triggering kubelet disk eviction
+
+### Requirement: Bounded disk pressure recovery
+
+VPS provisioning SHALL bound kubelet minimum disk reclaim to 1 GiB while preserving the configured hard eviction thresholds. Recovery from transient image-import pressure MUST be verified through node conditions and workload readiness without deleting application data or bypassing the pressure taint.
+
+Application image import MUST stream directly into containerd and pin the imported local image against kubelet image GC, so an image without a public registry source remains available for rollout.
+
+#### Scenario: Temporary image import fills disk
+
+- **WHEN** image import crosses a hard disk threshold and image garbage collection restores sufficient free space
+- **THEN** kubelet can recover after the hard threshold plus the bounded reclaim reserve is available
+- **AND** the pressure taint clears through normal node health reporting
+- **AND** PostgreSQL, ingress and radio workloads are checked after recovery
+
+### Requirement: Patched NGINX deployment
+
+The deployment MUST pin radio and ingress NGINX images containing the 2026-11-18 security fixes or later fixes. Provisioning SHALL use a maintained ingress controller and preserve HTTP routing, TLS, HTTP-01 renewal and HLS streaming settings during migration.
+
+#### Scenario: Security update is deployed
+
+- **WHEN** NGINX is updated on an existing server
+- **THEN** each running NGINX process and active workload image is verified against a fixed upstream version or vendor security package
+- **AND** all existing public hostnames retain their baseline routing and certificate behavior
+- **AND** an application outage that predates the update is reported separately from proxy health
+
+#### Scenario: Server is provisioned again
+
+- **WHEN** Ansible installs the ingress controller
+- **THEN** it applies the pinned maintained controller manifest and uses its class and annotations for radio and HTTP-01 issuance
+
 ### Requirement: Kubernetes production root
 
 The project SHALL deploy the production workload through `kubectl apply -k deploy`. The rendered manifests MUST be
@@ -14,6 +58,12 @@ validated before rollout, and a successful rollout MUST be followed by API, web,
 - **THEN** `kubectl apply -k deploy` creates or updates the namespace, database, migration job, app pod, services,
   ingress, and backup job
 - **AND** `kubectl kustomize deploy` succeeds before apply
+
+#### Scenario: Local logging stack is rendered
+
+- **WHEN** an operator runs `kubectl kustomize deploy`
+- **THEN** the output includes Loki, Grafana, Alloy, their storage and RBAC resources
+- **AND** the radio Ingress routes `/logs` to Grafana
 
 #### Scenario: Production rollout is ready
 

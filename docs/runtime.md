@@ -6,7 +6,7 @@
 контейнеры для узлов пайплайна:
 
 ```text
-Internet -> Russian edge nginx -> origin ingress-nginx -> Service radio -> pod nginx
+Internet -> Russian edge nginx -> origin NGINX Ingress Controller -> Service radio -> pod nginx
 
 search -> PostgreSQL -> prefetch -> cache PVC -> Liquidsoap -> FIFO -> FFmpeg -> HLS -> Nginx
                     queue-player -> Liquidsoap request.queue
@@ -24,7 +24,7 @@ Russian VPS: host nginx + Let's Encrypt + short HLS segment cache
   |
   | https://RADIO_EDGE_ORIGIN_HOST, Host: RADIO_EDGE_ORIGIN_HOST
   v
-Foreign VPS: ingress-nginx + cert-manager inside k3s
+Foreign VPS: NGINX Ingress Controller + cert-manager inside k3s
   |
   v
 ClusterIP Service radio -> pod nginx -> /hls and /api
@@ -65,7 +65,7 @@ ClusterIP Service radio -> pod nginx -> /hls and /api
    `queue_id`, помечается как `queued`, пушится в Liquidsoap и вытесняет старый active item.
 8. `nginx` внутри pod отдает HLS из общего `emptyDir` volume, проксирует
    `/api/` в FastAPI-контейнер и отправляет web routes `/player`, `/admin`, manifest, service worker и static assets в
-   тот же FastAPI static surface. Снаружи к нему ведет `ingress-nginx` через внутренний `ClusterIP` Service.
+   тот же FastAPI static surface. Снаружи к нему ведет NGINX Ingress Controller через внутренний `ClusterIP` Service.
 9. `postgres-backup` CronJob раз в сутки делает `pg_dump -Fc` в
    `radio-cache/postgres` и оставляет 14 самых новых распознанных дампов.
 10. `LimitRange radio-defaults` задает дефолтные `requests/limits` для всех контейнеров namespace. Поэтому pod-ы не
@@ -87,6 +87,18 @@ log и не останавливают обработку остальных к�
 Если падает `search`, `prefetch`, `api`, `liquidsoap`, `ffmpeg` или `nginx`, их перезапускает kubelet. В коде больше нет
 `ControlBus`, `Runner`,
 `ServiceRunnable` и subprocess-supervisor слоя.
+
+У Python-воркеров readiness/liveness timeout — 15 секунд; startup probe проверяет первый heartbeat до включения
+обычных проверок. CLI загружает только зависимости выбранной команды. Пороги свежести heartbeat остались прежними.
+Ansible импортирует локальный образ напрямую из Docker в containerd с pin-label, чтобы image GC не удалял образ без
+публичного registry. Kubelet drop-in ограничивает minimum reclaim величиной 1 GiB, сохраняя hard eviction thresholds.
+Измерения и восстановление: [отчёт от 2026-11-19](worker-probe-fix-2026-11-19.md).
+
+Квота приёма новых аудиофайлов — 1 GiB на cold/hot/staging вместе. Перед каждым скачиванием prefetch резервирует
+место для исходника и конвертации и сохраняет минимум 4 GiB свободного диска. Максимальный файл — 128 MiB.
+При нехватке места новые загрузки откладываются, существующая музыка остаётся доступна; защищённые треки не удаляются.
+Journald ограничен 512 MiB/14 днями с keep-free 6 GiB. Перед импортом образа Ansible проверяет запас диска.
+Очистка, контрольные суммы данных и ограничения: [отчёт по диску](disk-cache-budget-2026-11-19.md).
 
 ## Где состояние
 
@@ -136,7 +148,7 @@ cp deploy/k8s/secret.example.yaml deploy/k8s/secret.yaml
 # edit deploy/k8s/secret.yaml locally; it is ignored by git
 docker build -t radio-manager:latest -f docker/app/Dockerfile .
 kubectl apply -f https://github.com/cert-manager/cert-manager/releases/download/v1.20.2/cert-manager.yaml
-kubectl apply -f https://raw.githubusercontent.com/kubernetes/ingress-nginx/controller-v1.15.1/deploy/static/provider/cloud/deploy.yaml
+kubectl apply -f deploy/ingress-controller.yaml
 kubectl apply -k deploy
 kubectl -n radio wait --for=condition=complete job/alembic --timeout=180s
 ```
@@ -150,7 +162,7 @@ kubectl kustomize deploy
 ## Где слушать
 
 В production публичный вход идет через российский edge nginx, если группа
-`vps_edge` включена, иначе напрямую через ingress-nginx и cert-manager:
+`vps_edge` включена, иначе напрямую через NGINX Ingress Controller и cert-manager:
 
 ```text
 https://RADIO_EDGE_DOMAIN/hls/mp4/playlist.m3u8
@@ -169,6 +181,11 @@ https://RADIO_EDGE_DOMAIN/admin
 ```bash
 kubectl -n radio port-forward svc/radio 30080:80
 ```
+
+Логи production хранятся локально в self-hosted Grafana/Loki, без Grafana Cloud. Перед первым деплоем добавь
+`GRAFANA_ADMIN_PASSWORD` в ignored-файл `deploy/k8s/secret.yaml` по примеру `secret.example.yaml`. После деплоя логи
+доступны через `https://RADIO_DOMAIN/logs/`; Grafana защищена собственной авторизацией, а stdout/stderr контейнеров
+namespace `radio` собирает Alloy. Retention Loki ограничен семью днями.
 
 ```text
 http://127.0.0.1:30080/hls/mp4/playlist.m3u8

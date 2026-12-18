@@ -9,6 +9,10 @@ class EnqueueRequest(BaseModel):
     note: str | None = Field(default=None, max_length=500)
 
 
+class QueueReorderRequest(BaseModel):
+    queue_ids: list[int] = Field(min_length=0, max_length=500)
+
+
 class OfferRequest(BaseModel):
     youtube_url: str = Field(min_length=1, max_length=2000)
     submitted_by: str | None = Field(default=None, max_length=200)

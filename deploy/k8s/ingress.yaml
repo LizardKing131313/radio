@@ -5,16 +5,16 @@ metadata:
   name: radio
   annotations:
     cert-manager.io/issuer: radio-letsencrypt
-    nginx.ingress.kubernetes.io/force-ssl-redirect: "true"
-    nginx.ingress.kubernetes.io/hsts: "true"
-    nginx.ingress.kubernetes.io/hsts-max-age: "31536000"
-    nginx.ingress.kubernetes.io/proxy-body-size: "1m"
-    nginx.ingress.kubernetes.io/proxy-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-request-buffering: "off"
-    nginx.ingress.kubernetes.io/proxy-read-timeout: "300"
-    nginx.ingress.kubernetes.io/proxy-send-timeout: "300"
+    acme.cert-manager.io/http01-edit-in-place: "true"
+    nginx.org/ssl-redirect: "true"
+    nginx.org/hsts: "true"
+    nginx.org/hsts-max-age: "31536000"
+    nginx.org/client-max-body-size: "1m"
+    nginx.org/proxy-buffering: "false"
+    nginx.org/proxy-read-timeout: "300s"
+    nginx.org/proxy-send-timeout: "300s"
 spec:
-  ingressClassName: nginx
+  ingressClassName: nginx-secure
   tls:
     - hosts:
         - radio.example.com
@@ -23,6 +23,13 @@ spec:
     - host: radio.example.com
       http:
         paths:
+          - path: /logs
+            pathType: Prefix
+            backend:
+              service:
+                name: grafana
+                port:
+                  number: 3000
           - path: /
             pathType: Prefix
             backend:

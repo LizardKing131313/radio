@@ -1,0 +1,179 @@
+# Cluster infrastructure: apply separately from the radio kustomize root.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: ingress-nginx
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: nginx-secure
+  namespace: ingress-nginx
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: nginx-secure
+rules:
+  - apiGroups: [""]
+    resources: [services, secrets, configmaps, pods, namespaces, nodes]
+    verbs: [get, list, watch]
+  - apiGroups: [""]
+    resources: [events]
+    verbs: [create, patch, list]
+  - apiGroups: [discovery.k8s.io]
+    resources: [endpointslices]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses, ingressclasses]
+    verbs: [get, list, watch]
+  - apiGroups: [networking.k8s.io]
+    resources: [ingresses/status]
+    verbs: [update]
+  - apiGroups: [coordination.k8s.io]
+    resources: [leases]
+    verbs: [get, list, watch, create, update]
+  - apiGroups: [apps]
+    resources: [replicasets, daemonsets, statefulsets]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: nginx-secure-pod-labels
+  namespace: ingress-nginx
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [update]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: nginx-secure-pod-labels
+  namespace: ingress-nginx
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: nginx-secure-pod-labels
+subjects:
+  - kind: ServiceAccount
+    name: nginx-secure
+    namespace: ingress-nginx
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: nginx-secure
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: nginx-secure
+subjects:
+  - kind: ServiceAccount
+    name: nginx-secure
+    namespace: ingress-nginx
+---
+apiVersion: networking.k8s.io/v1
+kind: IngressClass
+metadata:
+  name: nginx-secure
+spec:
+  controller: nginx.org/ingress-controller
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: nginx-secure
+  namespace: ingress-nginx
+data:
+  server-tokens: "false"
+  http2: "true"
+  http-redirect-code: "308"
+  proxy-buffering: "false"
+  http-snippets: "proxy_request_buffering off;"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: nginx-secure
+  namespace: ingress-nginx
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: nginx-secure
+  template:
+    metadata:
+      labels:
+        app: nginx-secure
+    spec:
+      serviceAccountName: nginx-secure
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: controller
+          image: nginx/nginx-ingress:5.8.0@sha256:57705208dfa8ffb13be2bd8fca234b8a5dd49502eb37d44be57de54c6fec37aa
+          env:
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            - name: POD_NAMESPACE
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.namespace
+          args:
+            - -ingress-class=nginx-secure
+            - -enable-custom-resources=false
+            - -nginx-configmaps=ingress-nginx/nginx-secure
+            - -external-service=ingress-nginx-controller
+            - -report-ingress-status
+            - -leader-election-lock-name=nginx-secure
+          ports:
+            - name: http
+              containerPort: 80
+            - name: https
+              containerPort: 443
+          readinessProbe:
+            httpGet:
+              path: /nginx-ready
+              port: 8081
+            initialDelaySeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /nginx-ready
+              port: 8081
+            initialDelaySeconds: 30
+          resources:
+            requests:
+              cpu: 100m
+              memory: 90Mi
+          securityContext:
+            runAsUser: 101
+            runAsNonRoot: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+              add: [NET_BIND_SERVICE]
+            seccompProfile:
+              type: RuntimeDefault
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ingress-nginx-controller
+  namespace: ingress-nginx
+  labels:
+    nginx-security-cutover: "true"
+spec:
+  type: LoadBalancer
+  externalTrafficPolicy: Local
+  selector:
+    app: nginx-secure
+  ports:
+    - name: http
+      port: 80
+      targetPort: http
+    - name: https
+      port: 443
+      targetPort: https

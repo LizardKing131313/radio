@@ -87,6 +87,10 @@ export interface EnqueueRequest {
   note?: string | null;
 }
 
+export interface QueueResponse {
+  items: QueueEntry[];
+}
+
 export interface OfferRequest {
   youtube_url: string;
   submitted_by?: string | null;

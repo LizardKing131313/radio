@@ -133,6 +133,10 @@ class QueuePlayer:
             error_detail = (
                 "track has no audio_path" if path is None else f"audio file is missing: {path}"
             )
+            # A cache cleanup or pod restart can leave a stale DB path. Reset it
+            # so prefetch can discover the track again instead of reporting it
+            # as downloaded forever.
+            self.tracks.retry_download(track.id)
             self.queue.mark_failed(queue_item.id, error_detail)
             self.log.warning(
                 "queue item failed because audio file is missing",

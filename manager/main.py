@@ -13,13 +13,7 @@ import time
 
 from manager.config import get_settings
 from manager.health import check_component
-from manager.hls import exec_ffmpeg_hls
 from manager.logger import configure_logging
-from manager.playback.queue_player import QueuePlayer
-from manager.prefetch.prefetch import PrefetchWorker
-from manager.retention import run_retention
-from manager.search.search_service import run_search_loop
-from manager.track_queue.db import check_database_schema
 
 
 def run(argv: list[str] | None = None) -> int:
@@ -51,6 +45,8 @@ def run(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "db-check":
+            from manager.track_queue.db import check_database_schema
+
             return check_database_schema()
         if args.command == "health":
             if args.component is None:
@@ -61,17 +57,27 @@ def run(argv: list[str] | None = None) -> int:
                 else 1
             )
         if args.command == "search":
+            from manager.search.search_service import run_search_loop
+
             asyncio.run(run_search_loop())
             return 0
         if args.command == "prefetch":
+            from manager.prefetch.prefetch import PrefetchWorker
+
             asyncio.run(PrefetchWorker().run_forever())
             return 0
         if args.command == "queue-player":
+            from manager.playback.queue_player import QueuePlayer
+
             asyncio.run(QueuePlayer().run_forever())
             return 0
         if args.command == "ffmpeg-hls":
+            from manager.hls import exec_ffmpeg_hls
+
             return exec_ffmpeg_hls()
         if args.command == "retention":
+            from manager.retention import run_retention
+
             return run_retention(dry_run=not args.delete)
     except (KeyboardInterrupt, SystemExit):
         return 0

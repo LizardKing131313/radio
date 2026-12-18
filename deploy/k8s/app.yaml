@@ -123,14 +123,20 @@ spec:
             exec:
               command: [ "python", "-m", "manager", "db-check" ]
             initialDelaySeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 15
             periodSeconds: 30
           livenessProbe:
             exec:
               command: [ "python", "-m", "manager", "health", "--component", "search", "--max-age", "900" ]
             initialDelaySeconds: 30
-            timeoutSeconds: 5
+            timeoutSeconds: 15
             periodSeconds: 30
+          startupProbe:
+            exec:
+              command: [ "python", "-m", "manager", "health", "--component", "search", "--max-age", "900" ]
+            timeoutSeconds: 15
+            periodSeconds: 10
+            failureThreshold: 30
         # Prefetch - единственный контейнер, где запускается yt-dlp.
         - name: prefetch
           image: radio-manager:latest
@@ -151,14 +157,20 @@ spec:
             exec:
               command: [ "python", "-m", "manager", "db-check" ]
             initialDelaySeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 15
             periodSeconds: 30
           livenessProbe:
             exec:
               command: [ "python", "-m", "manager", "health", "--component", "prefetch", "--max-age", "900" ]
             initialDelaySeconds: 30
-            timeoutSeconds: 5
+            timeoutSeconds: 15
             periodSeconds: 30
+          startupProbe:
+            exec:
+              command: [ "python", "-m", "manager", "health", "--component", "prefetch", "--max-age", "900" ]
+            timeoutSeconds: 15
+            periodSeconds: 10
+            failureThreshold: 30
         # Queue player - мост между Postgres queue_items и Liquidsoap request.queue.
         # Он не запускает аудиопроцессы, только отправляет request_queue.push.
         - name: queue-player
@@ -180,14 +192,20 @@ spec:
             exec:
               command: [ "python", "-m", "manager", "db-check" ]
             initialDelaySeconds: 10
-            timeoutSeconds: 5
+            timeoutSeconds: 15
             periodSeconds: 30
           livenessProbe:
             exec:
               command: [ "python", "-m", "manager", "health", "--component", "queue-player", "--max-age", "120" ]
             initialDelaySeconds: 30
-            timeoutSeconds: 5
+            timeoutSeconds: 15
             periodSeconds: 30
+          startupProbe:
+            exec:
+              command: [ "python", "-m", "manager", "health", "--component", "queue-player", "--max-age", "120" ]
+            timeoutSeconds: 15
+            periodSeconds: 10
+            failureThreshold: 30
         # API - тонкая HTTP-обертка над репозиториями, без управления процессами.
         - name: api
           image: radio-manager:latest
@@ -262,7 +280,7 @@ spec:
         # Nginx отдает HLS из общего emptyDir и проксирует /api/.
         # Наружу его публикует ingress-nginx через Service radio.
         - name: nginx
-          image: nginx:1.27-alpine
+          image: nginx:1.30.7-alpine@sha256:bef154735288bc38d99fac41ae63730684bcc661503673a04a0f9bc526ba8598
           ports:
             - name: nginx
               containerPort: 8080

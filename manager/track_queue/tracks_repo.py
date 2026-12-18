@@ -87,7 +87,7 @@ class TracksRepo:
         *,
         query: str | None = None,
         status: str = "active",
-        limit: int = 100,
+        limit: int | None = None,
     ) -> list[Track]:
         statement = select(TrackRow)
         filters = _track_status_filters(status)
@@ -103,7 +103,9 @@ class TracksRepo:
             )
         if filters:
             statement = statement.where(*filters)
-        statement = statement.order_by(TrackRow.added_at.desc(), TrackRow.id.desc()).limit(limit)
+        statement = statement.order_by(TrackRow.added_at.desc(), TrackRow.id.desc())
+        if limit is not None:
+            statement = statement.limit(limit)
         with self.db.session() as session:
             rows = session.scalars(statement).all()
             return [track_from_orm(row) for row in rows]

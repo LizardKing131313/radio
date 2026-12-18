@@ -271,6 +271,29 @@
         state: stopped
       failed_when: false
 
+    - name: Create journald configuration directory
+      ansible.builtin.file:
+        path: /etc/systemd/journald.conf.d
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Bound journal disk usage
+      ansible.builtin.copy:
+        src: files/journald-disk-budget.conf
+        dest: /etc/systemd/journald.conf.d/90-radio-disk-budget.conf
+        owner: root
+        group: root
+        mode: "0644"
+      register: radio_journald_budget
+
+    - name: Apply changed journal disk budget
+      ansible.builtin.systemd:
+        name: systemd-journald
+        state: restarted
+      when: radio_journald_budget.changed
+
     - name: Check k3s binary
       ansible.builtin.stat:
         path: /usr/local/bin/k3s
@@ -304,6 +327,21 @@
         enabled: true
         state: started
 
+    - name: Bound kubelet disk pressure recovery reserve
+      ansible.builtin.copy:
+        src: files/kubelet-storage-recovery.conf
+        dest: /var/lib/rancher/k3s/agent/etc/kubelet.conf.d/90-storage-recovery.conf
+        owner: root
+        group: root
+        mode: "0644"
+      register: radio_kubelet_storage_recovery
+
+    - name: Apply changed kubelet recovery reserve
+      ansible.builtin.systemd:
+        name: k3s
+        state: restarted
+      when: radio_kubelet_storage_recovery.changed
+
     - name: Wait until Kubernetes API is ready
       ansible.builtin.command: k3s kubectl get nodes
       register: radio_kubectl_nodes
@@ -328,16 +366,24 @@
         - cert-manager-webhook
       changed_when: false
 
-    - name: Install ingress-nginx controller
-      ansible.builtin.command: "k3s kubectl apply -f {{ radio_ingress_nginx_manifest_url }}"
+    - name: Copy maintained NGINX ingress manifest
+      ansible.builtin.copy:
+        src: "{{ playbook_dir }}/../deploy/ingress-controller.yaml"
+        dest: /etc/rancher/k3s/radio-ingress-controller.yaml
+        owner: root
+        group: root
+        mode: "0644"
+
+    - name: Install NGINX ingress controller
+      ansible.builtin.command: k3s kubectl apply -f /etc/rancher/k3s/radio-ingress-controller.yaml
       register: radio_ingress_nginx_apply
       changed_when: >-
         'created' in radio_ingress_nginx_apply.stdout or
         'configured' in radio_ingress_nginx_apply.stdout
 
-    - name: Wait for ingress-nginx controller
+    - name: Wait for NGINX ingress controller
       ansible.builtin.command: >-
-        k3s kubectl -n ingress-nginx rollout status deployment/ingress-nginx-controller --timeout=180s
+        k3s kubectl -n ingress-nginx rollout status deployment/nginx-secure --timeout=180s
       changed_when: false
 
     - name: Give radio user kubectl access on the VPS
@@ -420,9 +466,14 @@
     - name: Import application image into k3s containerd
       ansible.builtin.shell: |
         set -euo pipefail
-        docker save {{ radio_image }} -o /tmp/radio-manager.tar
-        k3s ctr images import /tmp/radio-manager.tar
-        rm -f /tmp/radio-manager.tar
+        free_bytes=$(df -B1 --output=avail /var/lib/rancher/k3s | tail -1 | tr -d ' ')
+        image_bytes=$(docker image inspect {{ radio_image | quote }} --format '{% raw %}{{.Size}}{% endraw %}')
+        required_bytes=$((4294967296 + 2 * image_bytes))
+        if [ "$free_bytes" -lt "$required_bytes" ]; then
+          echo "Insufficient disk headroom for image import: free=$free_bytes required=$required_bytes" >&2
+          exit 1
+        fi
+        docker save {{ radio_image | quote }} | k3s ctr images import --label io.cri-containerd.pinned=pinned -
       args:
         executable: /bin/bash
 

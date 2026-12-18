@@ -37,4 +37,17 @@ describe("admin actions", () => {
     await expect(skipCurrent(api as never)).resolves.toBe("Текущий трек пропущен");
     expect(api.skip).toHaveBeenCalledWith();
   });
+
+  it("explains when play-now falls back to the queue", async () => {
+    const api = {
+      playNow: vi.fn().mockResolvedValue({
+        status: "queued",
+        reason: "track is not downloaded"
+      })
+    };
+
+    await expect(performTrackAction(api as never, "play-now", 12)).resolves.toContain(
+      "поставлен в очередь"
+    );
+  });
 });

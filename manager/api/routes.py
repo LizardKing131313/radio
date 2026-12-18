@@ -17,7 +17,12 @@ from manager.api.dependencies import (
     make_admin_session,
     require_admin_session,
 )
-from manager.api.schemas import EnqueueRequest, OfferAcceptRequest, OfferRequest
+from manager.api.schemas import (
+    EnqueueRequest,
+    OfferAcceptRequest,
+    OfferRequest,
+    QueueReorderRequest,
+)
 from manager.api.serializers import queue_entry
 from manager.config import AppConfig, get_settings
 from manager.now_playing import current_snapshot
@@ -210,7 +215,7 @@ def tracks(
     database: DatabaseDep,
     q: Annotated[str | None, Query(max_length=200)] = None,
     status_filter: Annotated[str, Query(alias="status")] = "active",
-    limit: Annotated[int, Query(ge=1, le=500)] = 100,
+    limit: Annotated[int | None, Query(ge=1)] = None,
 ) -> dict[str, object]:
     repo = TracksRepo(database)
     try:
@@ -246,12 +251,34 @@ def track_retry(track_id: int, database: DatabaseDep) -> dict[str, object]:
     return {"status": "scheduled", "track": dict(repo.retry_download(track_id).to_dict())}
 
 
-@router.post("/tracks/{track_id}/play-now", dependencies=[Depends(require_admin_session)])
-def track_play_now(track_id: int, database: DatabaseDep) -> dict[str, object]:
+@router.post(
+    "/tracks/{track_id}/play-now",
+    dependencies=[Depends(require_admin_session)],
+    response_model=None,
+)
+def track_play_now(track_id: int, database: DatabaseDep) -> dict[str, object] | JSONResponse:
     tracks_repo = TracksRepo(database)
     queue_repo = QueueRepo(database)
     track = get_track_or_404(tracks_repo, track_id)
-    path = playable_audio_path(track)
+    try:
+        path = playable_audio_path(track)
+    except HTTPException as exception:
+        if exception.detail not in {"track is not downloaded", "track audio file is missing"}:
+            raise
+        # A play-now request must not disappear just because prefetch is behind.
+        # Reset stale paths and let the normal queue-player path wait for audio.
+        track = tracks_repo.retry_download(track.id)
+        queue_id = queue_repo.enqueue(track.id, requested_by="admin", note="play-now-fallback")
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content={
+                "status": "queued",
+                "fallback": "play-now",
+                "reason": str(exception.detail),
+                "queue_id": queue_id,
+                "track": dict(track.to_dict()),
+            },
+        )
     queue_id, skipped_queue_items = queue_repo.enqueue_immediate(
         track.id,
         requested_by="admin",
@@ -262,10 +289,17 @@ def track_play_now(track_id: int, database: DatabaseDep) -> dict[str, object]:
         play_immediately(client, queued_play_uri(queue_id, track, path, queue_kind="urgent"))
     except LiquidsoapTelnetError as exception:
         queue_repo.mark_failed(queue_id, f"liquidsoap command failed: {exception}")
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail=f"liquidsoap command failed: {exception}",
-        ) from exception
+        fallback_id = queue_repo.enqueue(track.id, requested_by="admin", note="play-now-fallback")
+        return JSONResponse(
+            status_code=status.HTTP_202_ACCEPTED,
+            content={
+                "status": "queued",
+                "fallback": "play-now",
+                "reason": f"liquidsoap command failed: {exception}",
+                "queue_id": fallback_id,
+                "track": dict(track.to_dict()),
+            },
+        )
 
     return {
         "status": "playing",
@@ -299,6 +333,20 @@ def queue_append_admin(
         note=payload.note,
     )
     return {"queue_id": queue_id}
+
+
+@router.post("/queue/reorder", dependencies=[Depends(require_admin_session)])
+def queue_reorder(
+    payload: QueueReorderRequest,
+    database: DatabaseDep,
+) -> dict[str, list[dict[str, object]]]:
+    try:
+        items = QueueRepo(database).reorder_pending(payload.queue_ids)
+    except ValueError as exception:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT, detail=str(exception)
+        ) from exception
+    return {"items": [queue_entry(item) for item in items]}
 
 
 @router.post("/queue/skip", dependencies=[Depends(require_admin_session)])

@@ -106,6 +106,59 @@ secrets into frontend assets.
 - **THEN** the client sends the token as a bearer authorization header
 - **AND** the UI refreshes affected state after the mutation succeeds
 
+#### Scenario: Wide admin workspace
+
+- **WHEN** an authenticated operator opens the admin client on a wide screen
+- **THEN** catalog, queue, history, and offers are visible as four columns
+- **AND** each column's list scrolls within the remaining viewport height
+
+#### Scenario: Admin playback controls
+
+- **WHEN** the admin header is rendered
+- **THEN** it shows `On Air`, the current track, refresh, skip, and logout icon buttons
+- **AND** each icon button has an accessible label and desktop tooltip
+
+#### Scenario: Add catalog track by drop
+
+- **WHEN** an operator drops a catalog track onto the queue
+- **THEN** the client appends that track to the pending queue
+- **AND** refreshes queue data after the mutation succeeds
+
+#### Scenario: Reorder pending items
+
+- **WHEN** an operator drops one pending queue card on another pending queue card
+- **THEN** the client submits the complete pending queue-item order
+- **AND** refreshes the queue after the server accepts it
+
+#### Scenario: Fixed playback items
+
+- **WHEN** a queue item is playing or already reserved for Liquidsoap
+- **THEN** the item remains visible as a track card
+- **AND** the client does not offer it as a reorderable drag source
+
+#### Scenario: History entry
+
+- **WHEN** queue history contains a completed, skipped, or failed item
+- **THEN** the history column shows its track title, channel, duration, status, and failure detail when present
+
+#### Scenario: Operator opens production logs
+
+- **WHEN** an authenticated operator activates the admin log action
+- **THEN** the browser opens `/logs/` in a new tab
+- **AND** Grafana performs its own authentication
+
+#### Scenario: Mobile admin sections
+
+- **WHEN** an operator opens the admin client on a narrow viewport
+- **THEN** catalog, queue, history, and offers are presented as tabs
+- **AND** only the active section is rendered as a visible panel
+
+#### Scenario: Play-now fallback message
+
+- **WHEN** play-now returns HTTP 202 with `status: queued`
+- **THEN** the admin UI explains that immediate playback was unavailable
+- **AND** confirms that the track was placed into the normal queue
+
 ### Requirement: Client error states
 
 The web clients SHALL expose clear loading, empty, offline, and error states for API and stream failures.

@@ -44,7 +44,7 @@ export default tseslint.config(
     rules: {
       ...js.configs.recommended.rules,
       eqeqeq: ["error", "always"],
-      "no-console": ["error", {allow: ["warn", "error"]}]
+      "no-console": ["error", { allow: ["warn", "error"] }]
     }
   },
   ...typeCheckedConfigs,
@@ -66,17 +66,17 @@ export default tseslint.config(
     },
     rules: {
       "@typescript-eslint/consistent-type-imports": "error",
-      "@typescript-eslint/no-confusing-void-expression": ["error", {ignoreArrowShorthand: true}],
+      "@typescript-eslint/no-confusing-void-expression": ["error", { ignoreArrowShorthand: true }],
       "@typescript-eslint/no-floating-promises": "error",
       "@typescript-eslint/no-misused-promises": "error",
       "@typescript-eslint/no-unnecessary-condition": "error",
       "@typescript-eslint/restrict-template-expressions": [
         "error",
-        {allowBoolean: true, allowNever: true, allowNullish: true, allowNumber: false}
+        { allowBoolean: true, allowNever: true, allowNullish: true, allowNumber: false }
       ],
       eqeqeq: ["error", "always"],
       "jsx-a11y/media-has-caption": "off",
-      "no-console": ["error", {allow: ["warn", "error"]}]
+      "no-console": ["error", { allow: ["warn", "error"] }]
     }
   },
   {

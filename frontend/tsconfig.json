@@ -2,11 +2,7 @@
   "compilerOptions": {
     "target": "ES2022",
     "useDefineForClassFields": true,
-    "lib": [
-      "DOM",
-      "DOM.Iterable",
-      "ES2022"
-    ],
+    "lib": ["DOM", "DOM.Iterable", "ES2022"],
     "allowJs": false,
     "skipLibCheck": true,
     "allowUnreachableCode": false,
@@ -30,24 +26,12 @@
     "noEmit": true,
     "jsx": "react-jsx",
     "jsxImportSource": "preact",
-    "types": [
-      "vitest/globals"
-    ],
+    "types": ["vitest/globals"],
     "paths": {
-      "@radio/api": [
-        "./packages/api/src/index.ts"
-      ],
-      "@radio/ui": [
-        "./packages/ui/src/index.ts"
-      ],
-      "@radio/player": [
-        "./apps/player/src/index.ts"
-      ]
+      "@radio/api": ["./packages/api/src/index.ts"],
+      "@radio/ui": ["./packages/ui/src/index.ts"],
+      "@radio/player": ["./apps/player/src/index.ts"]
     }
   },
-  "include": [
-    "apps",
-    "packages",
-    "vite.config.ts"
-  ]
+  "include": ["apps", "packages", "vite.config.ts"]
 }

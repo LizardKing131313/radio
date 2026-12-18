@@ -53,7 +53,9 @@ class SearchSettings(BaseModel):
 
 class PrefetchSetting(BaseModel):
     interval_sec: int = Field(default=5)
-    cold_quota_bytes: int = Field(default=5368709120)
+    cold_quota_bytes: int = Field(default=1073741824, ge=0)
+    min_free_disk_bytes: int = Field(default=4294967296, ge=0)
+    download_max_bytes: int = Field(default=134217728, gt=0)
     hot_max_items: int = Field(default=5)
     batch_size: int = Field(default=100)
     download_timeout_sec: int = Field(default=600)

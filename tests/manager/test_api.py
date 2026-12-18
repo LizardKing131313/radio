@@ -269,6 +269,30 @@ def test_health_queue_current_and_admin_enqueue(api_context: tuple[TestClient, D
     assert "radio_hls_is_probably_audible 0" in prometheus.text
 
 
+def test_queue_reorder_endpoint_updates_pending_order(
+    api_context: tuple[TestClient, Database],
+) -> None:
+    client, database = api_context
+    tracks = TracksRepo(database)
+    queue = QueueRepo(database)
+    track_ids = [tracks.upsert(f"youtube000{i}", f"Track {i}", 120) for i in range(1, 4)]
+    queue_ids = [
+        queue.enqueue(track_id, sort_key=float(index)) for index, track_id in enumerate(track_ids)
+    ]
+
+    client.post("/auth/login", json={"username": "admin", "password": "secret-password"})
+    response = client.post("/queue/reorder", json={"queue_ids": list(reversed(queue_ids))})
+
+    assert response.status_code == 200
+    assert [item["queue_item"]["id"] for item in response.json()["items"]] == list(
+        reversed(queue_ids)
+    )
+    assert [item[0].id for item in queue.list_visible()] == list(reversed(queue_ids))
+
+    conflict = client.post("/queue/reorder", json={"queue_ids": queue_ids[:-1]})
+    assert conflict.status_code == 409
+
+
 def test_prometheus_is_public_but_json_metrics_are_protected(
     api_context: tuple[TestClient, Database],
 ) -> None:
@@ -624,8 +648,13 @@ def test_track_play_now_rejects_unplayable_tracks(
 
     assert client.post(f"/tracks/{deleted_id}/play-now").status_code == 409
     assert client.post(f"/tracks/{inactive_id}/play-now").status_code == 409
-    assert client.post(f"/tracks/{no_audio_id}/play-now").status_code == 409
-    assert client.post(f"/tracks/{missing_file_id}/play-now").status_code == 409
+    no_audio_response = client.post(f"/tracks/{no_audio_id}/play-now")
+    missing_file_response = client.post(f"/tracks/{missing_file_id}/play-now")
+    assert no_audio_response.status_code == 202
+    assert missing_file_response.status_code == 202
+    assert no_audio_response.json()["status"] == "queued"
+    assert missing_file_response.json()["status"] == "queued"
+    assert TracksRepo(database).get(missing_file_id).audio_path is None
 
     class BrokenTelnet:
         def flush_request_queue(self) -> str:
@@ -649,7 +678,10 @@ def test_track_play_now_rejects_unplayable_tracks(
     monkeypatch.setattr(routes_module, "LiquidsoapTelnetClient", BrokenTelnet)
     playable_id = tracks.upsert("youtube0005", "Playable", 120, audio_path=str(audio))
 
-    assert client.post(f"/tracks/{playable_id}/play-now").status_code == 503
+    fallback_response = client.post(f"/tracks/{playable_id}/play-now")
+    assert fallback_response.status_code == 202
+    assert fallback_response.json()["status"] == "queued"
+    assert any(item.status == "failed" for item, _track in QueueRepo(database).history(limit=10))
 
 
 def test_track_admin_page_and_actions(
@@ -686,6 +718,7 @@ def test_track_admin_page_and_actions(
     tracks_response = client.get("/tracks?status=downloaded&q=track").json()
     assert tracks_response["items"][0]["id"] == track_id
     assert tracks_response["stats"]["downloaded"] == 1
+    assert client.get("/tracks?status=downloaded&limit=501").status_code == 200
     assert client.get("/tracks?status=broken").status_code == 400
 
     client.post("/auth/logout")

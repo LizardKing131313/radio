@@ -54,7 +54,8 @@ make -f Makefile -f makefiles/ansible.mk ansible.run INVENTORY=ansible/inventory
 - ставит базовые пакеты, Docker и k3s;
 - создает пользователя `radio` без passwordless sudo;
 - включает SSH hardening, fail2ban и k3s secrets encryption;
-- ставит cert-manager и ingress-nginx внутри k3s;
+- ставит cert-manager и поддерживаемый NGINX Ingress Controller внутри k3s
+  из `deploy/ingress-controller.yaml` (класс `nginx-secure`);
 - выпускает Let's Encrypt сертификат через Kubernetes Ingress;
 - открывает SSH, `80/tcp` и `443/tcp`;
 - копирует проект в `/opt/radio/app`;

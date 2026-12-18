@@ -1,4 +1,4 @@
-import type {QueueEntry, Track} from "@radio/api";
+import type { QueueEntry, Track } from "@radio/api";
 
 export function trackTitle(track?: Track | null): string {
   return nonEmpty(track?.title) ?? nonEmpty(track?.youtube_id) ?? "Без названия";

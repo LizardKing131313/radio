@@ -18,15 +18,21 @@ The radio is deployed and running in production. The public runtime check confir
 - YouTube Live metadata synchronization implemented, accepted with live polling disabled, and archived.
 - Runtime monitoring implemented, production scrape accepted, and archived.
 - Runtime dashboard and worker liveness deployed, accepted, and archived.
+- Search heartbeat liveness hotfix deployed, accepted, and archived.
 
 ## Next OpenSpec Change
 
-There is no required active change. The current admin authentication remains sufficient.
+`admin-queue-drag-drop` is implemented locally and awaits the full validation/deployment acceptance pass.
+`local-kubernetes-logging` is implemented locally and awaits manifest validation and deployment acceptance.
 
 Implementation order:
 
-1. Revisit YouTube Live configured polling only when a real live video flow exists.
-2. Optimize search indexing only after a measured performance problem appears.
+1. Run full Python/frontend validation and strict OpenSpec validation.
+2. Build and deploy the admin/API image.
+3. Accept the four-column admin layout, catalog-to-queue drop, and pending queue reorder in production.
+4. Archive the change after acceptance.
+5. Add `GRAFANA_ADMIN_PASSWORD` to the VPS-only `deploy/k8s/secret.yaml`, deploy the local logging stack, and accept
+   `/logs/`.
 
 ## Later Backlog
 

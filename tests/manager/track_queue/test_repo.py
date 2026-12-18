@@ -103,6 +103,7 @@ def test_tracks_list_stats_ban_restore_and_retry(database: Database) -> None:
     ]
     assert [track.id for track in tracks.list_tracks(status="missing")] == [missing_id]
     assert len(tracks.list_tracks(status="all")) == 3
+    assert len(tracks.list_tracks(status="all", limit=1)) == 1
     assert tracks.stats()["downloaded"] == 1
     assert tracks.stats()["failed"] == 1
 
@@ -183,6 +184,31 @@ def test_enqueue_next_moves_item_to_front_of_pending_queue(database: Database) -
         second_queue,
         first_queue,
     ]
+
+
+def test_reorder_pending_queue_items(database: Database) -> None:
+    tracks = _tracks(database)
+    queue = _queue(database)
+    first_track = tracks.upsert("youtube0001", "First", 120)
+    second_track = tracks.upsert("youtube0002", "Second", 120)
+    third_track = tracks.upsert("youtube0003", "Third", 120)
+
+    first_queue = queue.enqueue(first_track, sort_key=30.0)
+    second_queue = queue.enqueue(second_track, sort_key=20.0)
+    third_queue = queue.enqueue(third_track, sort_key=10.0)
+
+    reordered = queue.reorder_pending([third_queue, first_queue, second_queue])
+
+    assert [item.id for item, _track in reordered] == [third_queue, first_queue, second_queue]
+    assert [item.id for item, _track in queue.list_visible()] == [
+        third_queue,
+        first_queue,
+        second_queue,
+    ]
+
+    queue.reserve_next()
+    with pytest.raises(ValueError, match="every pending queue item"):
+        queue.reorder_pending([third_queue, first_queue])
 
 
 def test_enqueue_immediate_replaces_existing_items_for_same_track(database: Database) -> None:

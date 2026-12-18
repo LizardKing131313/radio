@@ -15,6 +15,7 @@ resources:
   - k8s/issuer.yaml
   - k8s/ingress.yaml
   - k8s/network-policy.yaml
+  - k8s/logging.yaml
 
 configMapGenerator:
   # Статический runtime-конфиг собирается здесь: для деплоя хватает `kubectl apply -k deploy`.
